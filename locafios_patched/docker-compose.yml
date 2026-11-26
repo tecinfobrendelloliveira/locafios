@@ -1,0 +1,103 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: locafios-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-locafios}
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?Defina DB_ADMIN_PASSWORD no arquivo .env}
+      DB_USER: ${DB_USER:-locafios_app}
+      DB_PASSWORD: ${DB_PASSWORD:?Defina DB_PASSWORD no arquivo .env}
+      TZ: America/Sao_Paulo
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./000-create-app-user.sh:/docker-entrypoint-initdb.d/000-create-app-user.sh:ro
+      - ./schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro
+      - ./002-grants.sh:/docker-entrypoint-initdb.d/002-grants.sh:ro
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ${DB_NAME:-locafios}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    security_opt:
+      - no-new-privileges:true
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: locafios-app
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 8080
+      TENANT_ID: ${TENANT_ID:?Defina TENANT_ID no arquivo .env}
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-locafios}
+      DB_USER: ${DB_USER:-locafios_app}
+      DB_PASSWORD: ${DB_PASSWORD:?Defina DB_PASSWORD no arquivo .env}
+      DB_SSL: "false"
+      SESSION_SECRET: ${SESSION_SECRET:?Defina SESSION_SECRET no arquivo .env}
+      CERT_ENCRYPTION_KEY: ${CERT_ENCRYPTION_KEY:?Defina CERT_ENCRYPTION_KEY no arquivo .env}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Defina ADMIN_PASSWORD no arquivo .env}
+      ADMIN_NAME: ${ADMIN_NAME:-Administrador LocaFios}
+      COMPANY_LEGAL_NAME: ${COMPANY_LEGAL_NAME:-LocaFios}
+      COMPANY_TRADE_NAME: ${COMPANY_TRADE_NAME:-LocaFios}
+      COMPANY_CNPJ: ${COMPANY_CNPJ:-}
+      NFSE_TEST_BASE_URL: ${NFSE_TEST_BASE_URL:-https://sefin.producaorestrita.nfse.gov.br/API/SefinNacional}
+      NFSE_PROD_BASE_URL: ${NFSE_PROD_BASE_URL:-https://sefin.nfse.gov.br/SefinNacional}
+      NFSE_PRODUCTION_ENABLED: ${NFSE_PRODUCTION_ENABLED:-false}
+      TZ: America/Sao_Paulo
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - backend
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: locafios-caddy
+    restart: unless-stopped
+    environment:
+      CADDY_DOMAIN: ${CADDY_DOMAIN:?Defina CADDY_DOMAIN com seu domínio}
+      ACME_EMAIL: ${ACME_EMAIL:?Defina ACME_EMAIL para emissão do certificado HTTPS}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      app:
+        condition: service_healthy
+    networks:
+      - backend
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  postgres_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  backend:
+    driver: bridge

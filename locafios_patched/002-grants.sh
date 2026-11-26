@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+psql --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
+  --set=app_user="$DB_USER" --set=db_name="$POSTGRES_DB" <<'SQL'
+GRANT CONNECT ON DATABASE :"db_name" TO :"app_user";
+GRANT USAGE ON SCHEMA locafios TO :"app_user";
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA locafios TO :"app_user";
+GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA locafios TO :"app_user";
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA locafios
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO :"app_user";
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA locafios
+  GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO :"app_user";
+SQL
